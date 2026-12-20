@@ -170,6 +170,16 @@ def test_lookup_falls_back_to_english_per_key(catalog_dir, language):
         t("demo.unknown")
 
 
+def test_invalid_placeholder_type_falls_back_to_english(catalog_dir, language):
+    (catalog_dir / "en.toml").write_text(
+        '[demo]\ngreeting = "Hello {name}"\nstrict = "Hello {name[first]}"\n', encoding="utf-8")
+    (catalog_dir / "es.toml").write_text('[demo]\ngreeting = "Hola {name[first]}"\n', encoding="utf-8")
+    language("es")
+    assert t("demo.greeting", name="Ada") == "Hello Ada"
+    with pytest.raises(TypeError):
+        t("demo.strict", name="Ada")
+
+
 def test_unreadable_catalog_falls_back_to_english(catalog_dir, language):
     (catalog_dir / "en.toml").write_text('[demo]\ngreeting = "Hello"\n', encoding="utf-8")
     (catalog_dir / "es.toml").write_text('[demo\ngreeting = "Hola"\n', encoding="utf-8")
