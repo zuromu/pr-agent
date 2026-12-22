@@ -10,6 +10,7 @@ from pr_agent.algo.inline_comment_dedup import (
     marker_fingerprints,
 )
 from pr_agent.algo.mentions import neutralize_github_mentions
+from pr_agent.algo.mentions.links.brackets import open_bracket_spans
 from pr_agent.algo.review_finding_state import append_review_state, parse_review_state, reconcile_review_findings
 from pr_agent.git_providers import github_provider as gh_module
 from pr_agent.git_providers.github_provider import MAX_PR_TITLE_GITHUB_LENGTH, GithubProvider
@@ -371,9 +372,42 @@ def test_tag_runs_stay_linear(text):
     "<div\nhref=https://medium.com/@user>",
     "https://x.com/a[b https://medium.com/@user",
     "| a | b |\n|---|---|\n| [ | https://medium.com/@user |",
+    "Build passed <!-- [x] tests --> https://www.npmjs.com/package/@babel/core",
+    "Build passed <!-- [x] tests -->\nhttps://www.npmjs.com/package/@babel/core",
+    "[Open](https://example.org/issues?filter[status]=open) https://www.npmjs.com/package/@babel/core",
+    "[Docs](https://[2001:db8::1]/guide) https://www.npmjs.com/package/@babel/core",
+    '[Docs](https://example.org/ "Guide [v2]") https://www.npmjs.com/package/@babel/core',
+    "[Docs](<https://example.org/issues?filter[status]=open>) https://www.npmjs.com/package/@babel/core",
+    "[a <!-- [x] --> b] https://www.npmjs.com/package/@babel/core",
+    "Build passed <!-- [a] [b] --> https://www.npmjs.com/package/@babel/core",
+    "Build passed <!-- [[x]] --> https://www.npmjs.com/package/@babel/core",
 ])
 def test_github_autolinks_keep_their_mentions(text):
     assert neutralize_github_mentions(text) == text
+
+
+@pytest.mark.parametrize("prefix", [
+    "Build passed <!-- [x] tests -->",
+    "Build passed <!-- [x] tests -->\n",
+    "[Open](https://example.org/issues?filter[status]=open)",
+    "[Docs](https://[2001:db8::1]/guide)",
+    '[Docs](https://example.org/ "Guide [v2]")',
+])
+def test_balanced_brackets_in_html_and_links_preserve_urls_and_neutralize_mentions(prefix):
+    url = "https://www.npmjs.com/package/@babel/core"
+    assert neutralize_github_mentions(f"{prefix} {url} cc @alice") == f"{prefix} {url} cc @{ZWSP}alice"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("[a] <!-- x -->", [(0, 2)]),
+    ("[a] <!-- [x] -->", [(0, 2)]),
+    ("[a](uxyz) [b]", [(0, 2), (10, 12)]),
+    ("[a](u[x]) [b]", [(0, 2), (10, 12)]),
+    ("[a <!-- [x] --> b]", [(0, 17)]),
+])
+def test_open_bracket_spans_ignores_balanced_brackets_in_html_and_links(text, expected):
+    spans, _ = open_bracket_spans(text, 0, len(text), {}, {})
+    assert spans == expected
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -401,6 +435,12 @@ def test_github_autolinks_keep_their_mentions(text):
     ("https://x.com/a`b [ c` https://y.com/@octocat", f"https://x.com/a`b [ c` https://y.com/@{ZWSP}octocat"),
     ("|a|b|\n|-|-|\n|`x | [ https://x.com/@octocat|", f"|a|b|\n|-|-|\n|`x | [ https://x.com/@{ZWSP}octocat|"),
     ("x\n|---|---|\n[|https://x.com/@octocat\n|---|---|", f"x\n|---|---|\n[|https://x.com/@{ZWSP}octocat\n|---|---|"),
+    ("[[a](b)](c[) https://x.com/@octocat", f"[[a](b)](c[) https://x.com/@{ZWSP}octocat"),
+    ("x <!-- -- [ --> https://x.com/@octocat", f"x <!-- -- [ --> https://x.com/@{ZWSP}octocat"),
+    ("x <!-- -- [\\] --> https://x.com/@octocat", f"x <!-- -- [\\] --> https://x.com/@{ZWSP}octocat"),
+    ("x <!-- -- [`]` --> https://x.com/@octocat", f"x <!-- -- [`]` --> https://x.com/@{ZWSP}octocat"),
+    ('x <!-- -- [<b title="]"> --> https://x.com/@octocat', f'x <!-- -- [<b title="]"> --> https://x.com/@{ZWSP}octocat'),
+    ('x <!-- -- [[a](b "]") --> https://x.com/@octocat', f'x <!-- -- [[a](b "]") --> https://x.com/@{ZWSP}octocat'),
 ])
 def test_text_github_does_not_autolink_is_neutralized(text, expected):
     assert neutralize_github_mentions(text) == expected
@@ -427,6 +467,7 @@ def test_code_spans_pair_up_like_github(text, expected):
     "https://x.com/" + "a`" * 50000,
     "https://x.com/" * 50000,
     "| " + "a | " * 50000 + "\n|" + "---|" * 50000 + "\n" + "x\n" * 50000,
+    "x <!-- " + "[x]" * 10000 + " -->",
 ])
 def test_html_table_and_link_scans_stay_linear(prefix):
     assert neutralize_github_mentions(prefix + "\n\n@b") == neutralize_github_mentions(prefix) + f"\n\n@{ZWSP}b"

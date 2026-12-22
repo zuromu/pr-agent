@@ -77,6 +77,76 @@ def _spills(text: str, start: int, stop: int, end: int, last: dict[str, int]) ->
     return False
 
 
+def _next_raw_html_end(
+    text: str, pos: int, end: int, last: dict[str, int], next_closer: dict[str, int]
+) -> int | None:
+    tag = _INLINE_TAG_RE.match(text, pos, end)
+    if tag:
+        return tag.end()
+    for opener, closer in _RAW_HTML:
+        start = opener.match(text, pos, end)
+        if start and last[closer] >= start.end():
+            found = next_closer.get(closer, -1)
+            if found < start.end():
+                found = text.find(closer, start.end(), end)
+                next_closer[closer] = found
+            if found != -1:
+                return found + len(closer)
+    return None
+
+
+def _unclosed_brackets(
+    text: str,
+    start: int,
+    end: int,
+    ticks: dict[int, list[int]],
+    urls: dict[int, int],
+    last: dict[str, int],
+) -> int:
+    next_open = text.find("[", start, end)
+    if next_open == -1:
+        return 0
+    depth = 0
+    next_closer: dict[str, int] = {}
+    pos = start
+    while pos < end:
+        if 0 <= next_open < pos:
+            next_open = text.find("[", pos, end)
+        if not depth and next_open == -1:
+            break
+        char = text[pos]
+        if char == "\\" and pos + 1 < end and text[pos + 1] in string.punctuation:
+            pos += 2
+            continue
+        if char == "`":
+            step = TICKS_RE.match(text, pos, end).end()
+            runs = ticks.get(step - pos, [])
+            closer = bisect_left(runs, step)
+            if closer < len(runs) and runs[closer] < end:
+                pos = runs[closer] + step - pos
+                continue
+            pos = step
+            continue
+        if char == "<" and pos > start:
+            html_end = _next_raw_html_end(text, pos, end, last, next_closer)
+            if html_end is not None and (next_open == -1 or next_open >= html_end):
+                pos = html_end
+                continue
+        if char == "[":
+            depth += 1
+        elif char == "]" and depth:
+            depth -= 1
+            tail_end = _link_tail_end(text, pos + 1, end) if text.startswith("(", pos + 1, end) else None
+            if tail_end is not None and (next_open == -1 or next_open >= tail_end):
+                pos = tail_end
+                continue
+        elif not depth and pos in urls:
+            pos = min(urls[pos], end)
+            continue
+        pos += 1
+    return depth
+
+
 def open_bracket_spans(
     text: str, start: int, end: int, ticks: dict[int, list[int]], urls: dict[int, int]
 ) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
@@ -102,7 +172,7 @@ def open_bracket_spans(
             html_end = _raw_html_end(text, pos, end, last)
             lax = bool(html_end) and _spills(text, pos, html_end, end, last)
             if html_end and not lax:
-                depth += text.count("[", pos, html_end)
+                depth += _unclosed_brackets(text, pos, html_end, ticks, urls, last)
                 step = html_end
         elif char == "[":
             depth += 1
@@ -111,7 +181,7 @@ def open_bracket_spans(
             tail_end = _link_tail_end(text, step, end) if text.startswith("(", step, end) else None
             lax = bool(tail_end) and _spills(text, step, tail_end, end, last)
             if tail_end and not lax:
-                depth += text.count("[", step, tail_end)
+                depth += _unclosed_brackets(text, step, tail_end, ticks, urls, last)
                 step = tail_end
         elif not depth and pos in urls:
             step = min(urls[pos], end)
