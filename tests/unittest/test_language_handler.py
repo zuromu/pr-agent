@@ -195,3 +195,22 @@ def test_language_filter_partition_preserves_objects_and_omitted_names(monkeypat
     assert omitted == [names[index] for index in ([1, 2, 3, 4, 5, 8, 9] if extra_enabled else [1, 2, 4, 5, 8, 9])]
     assert filter_bad_extensions(files) == valid
     assert all(actual is expected for actual, expected in zip(files, original, strict=True))
+
+
+def test_extensionless_file_is_not_treated_as_its_own_extension(monkeypatch):
+    settings = SimpleNamespace(
+        bad_extensions=SimpleNamespace(default=["app", "db", "csv", "log"], extra=[]),
+        config=SimpleNamespace(use_extra_bad_extensions=False),
+    )
+    monkeypatch.setattr(language_handler, "get_settings", Mock(return_value=settings))
+
+    # A dotless basename must never be compared against the extension blocklist.
+    assert language_handler.is_valid_file("app")
+    assert language_handler.is_valid_file("db")
+    assert language_handler.is_valid_file("log")
+    assert language_handler.is_valid_file("bin/app")
+    # Real extensions stay filtered, and generated files stay excluded.
+    assert not language_handler.is_valid_file("report.csv")
+    assert language_handler.is_valid_file("report.txt")
+    assert language_handler.is_valid_file(".gitignore")
+    assert not language_handler.is_valid_file("package-lock.json")

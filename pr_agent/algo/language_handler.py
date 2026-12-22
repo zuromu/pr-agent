@@ -57,13 +57,18 @@ def _is_valid_file(filename: str, excluded_extensions: set[str]) -> bool:
     if not filename:
         return False
     auto_generated_suffixes = ('.min.js', '.min.css', '.js.map', '.ts.map', '.css.map')
-    if filename.replace('\\', '/').split('/')[-1] in AUTO_GENERATED_FILES_EXACT:
+    basename = filename.replace('\\', '/').rsplit('/', 1)[-1]
+    if basename in AUTO_GENERATED_FILES_EXACT:
         return False
     if filename.lower().endswith(auto_generated_suffixes):
         return False
 
+    # A dotless basename has no extension: "app" is a file name, not an "app" extension.
+    if '.' not in basename:
+        return True
+
     # Compare case-insensitively: excluded_extensions already contains lowercase extensions.
-    return filename.split('.')[-1].lower() not in excluded_extensions
+    return basename.rsplit('.', 1)[-1].lower() not in excluded_extensions
 
 
 def build_language_file_matcher(language_extension_map: dict) -> Callable[[str], str | None]:
