@@ -91,6 +91,42 @@ def test_extract_suggestion_code_diff_keeps_context_and_drops_removed_lines():
     assert d.extract_suggestion_code(body) == "def shared(x):\ndef shared(x, y):"
 
 
+def test_extract_suggestion_code_drops_unified_diff_file_headers():
+    body = ("```diff\n"
+            "diff --git a/square.js b/square.js\n"
+            "index fb25f86..522c82c 100644\n"
+            "--- a/square.js\n"
+            "+++ b/square.js\n"
+            "@@ -1 +1,2 @@\n"
+            "+/** Return the square of x. */\n"
+            " export function square(x) { return x * x; }\n"
+            "```")
+    assert d.extract_suggestion_code(body) == (
+        "/** Return the square of x. */\nexport function square(x) { return x * x; }")
+
+
+def test_diff_file_header_does_not_change_the_code_fingerprint():
+    existing = ("```diff\n"
+                "diff --git a/square.js b/square.js\n"
+                "--- a/square.js\n"
+                "+++ b/square.js\n"
+                "@@ -1 +1,2 @@\n"
+                "+/** Return the square of x. */\n"
+                " export function square(x) { return x * x; }\n"
+                "```")
+    suggestion = ("**Suggestion:** Proposed documentation\n"
+                  "```suggestion\n"
+                  "/** Return the square of x. */\n"
+                  "export function square(x) { return x * x; }\n"
+                  "```")
+    assert d.code_fingerprint("square.js", 1, existing) == d.code_fingerprint("square.js", 1, suggestion)
+
+
+def test_extract_suggestion_code_keeps_added_lines_that_start_with_plus():
+    body = "```diff\n@@ -1 +1 @@\n+++i;\n```"
+    assert d.extract_suggestion_code(body) == "++i;"
+
+
 def test_extract_suggestion_code_reads_four_backtick_diff_with_inner_fence():
     body = "````diff\n+```js\n+const x = 1\n+```\n````"
     assert d.extract_suggestion_code(body) == "```js\nconst x = 1\n```"

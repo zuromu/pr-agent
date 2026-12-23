@@ -158,10 +158,19 @@ def _reconstruct_improved_code(diff_text: str) -> str | None:
 
     Context and added lines drop their leading space or ``+`` prefix and removed
     lines are dropped, mirroring how Azure DevOps renders a suggestion as a diff
-    block."""
+    block. The ``---``/``+++`` file headers outside a hunk are metadata, not
+    content, so they are skipped: read as added lines, ``+++ b/file`` would put
+    ``++ b/file`` into the reconstructed code."""
     lines = []
+    in_hunk = False
     for line in diff_text.splitlines():
-        if line.startswith((" ", "+")):
+        if line.startswith("@@"):
+            in_hunk = True
+        elif line.startswith("diff --git "):
+            in_hunk = False
+        elif not in_hunk and line.startswith(("+++", "---")):
+            continue
+        elif line.startswith((" ", "+")):
             lines.append(line[1:])
         elif line.startswith("-"):
             continue
