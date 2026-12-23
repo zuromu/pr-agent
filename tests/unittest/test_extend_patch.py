@@ -504,6 +504,14 @@ class TestExtendPatchZeroLengthHunks:
                               patch_extra_lines_after=2, filename='f.py', new_file_str=new_file)
         assert actual == '\n@@ -4,2 +4,3 @@ \n+X\n d\n e'
 
+    def test_trailing_context_before_following_insertion_hunk(self):
+        # `@@ -4,0 +5 @@` inserts after line 4, so line 4 is still available as trailing context.
+        new_file = 'a\nB\nc\nd\nX\ne\nf\n'
+        patch = '@@ -2 +2 @@\n-b\n+B\n@@ -4,0 +5 @@\n+X'
+        actual = extend_patch(self.ORIGINAL, patch, patch_extra_lines_before=0,
+                              patch_extra_lines_after=2, filename='f.py', new_file_str=new_file)
+        assert actual == '\n@@ -2,3 +2,3 @@ \n-b\n+B\n c\n d\n\n@@ -5,2 +5,3 @@ \n+X\n e\n f'
+
     def test_pure_insertion_at_end_of_file_keeps_header(self):
         # Keep the header as it was: nothing can be added after the last line
         new_file = 'a\nb\nc\nd\ne\nf\nX\n'

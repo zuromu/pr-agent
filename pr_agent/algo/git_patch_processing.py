@@ -127,10 +127,13 @@ def process_patch_lines(patch_str, original_file_str, patch_extra_lines_before, 
             end = next_end + 1
         file_new_lines = split_diff_lines(new_file_str[:end])
     extended_patch_lines = []
-    hunk_starts = [(i, int(match.group(1))) for i, line in enumerate(patch_lines)
+    hunk_starts = [(i, int(match.group(1)), int(match.group(2) or 1)) for i, line in enumerate(patch_lines)
                    if (match := RE_HUNK_HEADER.match(line))]
+    # A zero-length following hunk (pure insertion) numbers the line before the change, so the
+    # previous hunk may still extend through that line as trailing context.
     next_hunk_start = {
-        current[0]: following[1] for current, following in zip(hunk_starts, hunk_starts[1:], strict=False)
+        current[0]: following[1] + (following[2] == 0)
+        for current, following in zip(hunk_starts, hunk_starts[1:], strict=False)
     }
 
     is_valid_hunk = True
